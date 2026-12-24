@@ -2,6 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0d6efd">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2921,21 +2924,73 @@
       drawer.addEventListener("hidden.bs.offcanvas",()=>actionButton.click(),{once:true});
       bootstrap.Offcanvas.getOrCreateInstance(drawer).hide();
     }
+    function getDismissKey(userId){
+      const uid=String(userId||"guest").trim().toLowerCase()||"guest";
+      return `sms_seen_notifs_v1_${uid}`;
+    }
     function notificationDismissalKey(session){
-      return `sms_dismissed_notif_${session.role}_${encodeURIComponent(String(session.userId))}`;
+      return getDismissKey(session?.userId);
+    }
+    function legacyNotificationDismissalKeys(session){
+      if(session?.userId===undefined||session.userId===null)return [];
+      const encodedUserId=encodeURIComponent(String(session.userId));
+      return ["principal","teacher","parent"].map(role=>`sms_dismissed_notif_${role}_${encodedUserId}`);
+    }
+    function loadDismissedNotifIds(userId){
+      try{
+        const raw=localStorage.getItem(getDismissKey(userId));
+        const arr=raw?JSON.parse(raw):[];
+        return new Set(Array.isArray(arr)?arr.map(String):[]);
+      }catch(error){
+        console.warn("Could not load dismissed notifications.",error);
+        return new Set();
+      }
+    }
+    function saveDismissedNotifIds(userId,idSet){
+      try{
+        localStorage.setItem(getDismissKey(userId),JSON.stringify(Array.from(idSet)));
+        return true;
+      }catch(error){
+        console.warn("Could not save dismissed notifications.",error);
+        return false;
+      }
+    }
+    function hasNotificationUser(session){
+      return session?.userId!==undefined&&session.userId!==null&&String(session.userId).trim()!=="";
     }
     function getRelevantNotifications(session){
+      if(!hasNotificationUser(session))return [];
       const entries=safeReadLocalJson("sms_notifications",[]);
       if(!Array.isArray(entries))return [];
+      const userId=String(session.userId).trim().toLowerCase();
       return entries.filter(item=>
         item&&["timetable","arrangement","library"].includes(item.type)&&
         (session.role==="principal"||
-          (session.role==="teacher"&&Array.isArray(item.recipients)&&item.recipients.map(String).includes(String(session.userId))))
+          (Array.isArray(item.recipients)&&item.recipients.some(id=>String(id).trim().toLowerCase()===userId)))
       ).sort((a,b)=>Number(b.createdAt||0)-Number(a.createdAt||0));
     }
     function getDismissedNotificationIds(session){
-      const ids=safeReadLocalJson(notificationDismissalKey(session),[]);
-      return new Set(Array.isArray(ids)?ids.map(String):[]);
+      const ids=loadDismissedNotifIds(session?.userId);
+      const migratedKeys=[];
+      legacyNotificationDismissalKeys(session).forEach(key=>{
+        try{
+          const raw=localStorage.getItem(key);
+          if(raw===null)return;
+          const legacyIds=JSON.parse(raw);
+          if(!Array.isArray(legacyIds))return;
+          legacyIds.map(String).forEach(id=>ids.add(id));
+          migratedKeys.push(key);
+        }catch(error){
+          console.warn("Could not migrate dismissed notification state.",error);
+        }
+      });
+      if(migratedKeys.length&&saveDismissedNotifIds(session?.userId,ids)){
+        migratedKeys.forEach(key=>{
+          try{localStorage.removeItem(key);}
+          catch(error){console.warn("Could not remove migrated notification state.",error);}
+        });
+      }
+      return ids;
     }
     function getUndismissedNotifications(session){
       const dismissed=getDismissedNotificationIds(session);
@@ -2946,7 +3001,7 @@
       const badge=document.getElementById("notificationCount");
       if(!button||!badge)return;
       const session=safeReadSessionJson("sms_session",null);
-      const enabled=session&&["principal","teacher"].includes(session.role);
+      const enabled=hasNotificationUser(session);
       button.hidden=!enabled;
       if(!enabled)return;
       const count=getUndismissedNotifications(session).length;
@@ -2962,7 +3017,7 @@
       const list=document.getElementById("notificationList");
       if(!list)return;
       const session=safeReadSessionJson("sms_session",null);
-      const entries=session&&["principal","teacher"].includes(session.role)?getUndismissedNotifications(session):[];
+      const entries=hasNotificationUser(session)?getUndismissedNotifications(session):[];
       if(!entries.length){
         list.innerHTML=`<div class="notification-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.1 9.5c0-3.5-2-5.8-5.1-6.3V2.5a1 1 0 0 0-2 0v.7C7.9 3.7 5.9 6 5.9 9.5c0 5-1.6 6.1-2.1 7.1-.3.6.1 1.3.8 1.3h14.8c.7 0 1.1-.7.8-1.3-.5-1-2.1-2.1-2.1-7.1ZM9.3 20a3 3 0 0 0 5.4 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><p>No new school alerts</p></div>`;
         return;
@@ -3035,19 +3090,14 @@
       },240);
     }
     function saveDismissedNotificationIds(session,ids){
-      const key=notificationDismissalKey(session);
-      const knownIds=new Set(getRelevantNotifications(session).map(item=>String(item.id)));
-      const dismissed=new Set([...getDismissedNotificationIds(session)].filter(id=>knownIds.has(id)));
+      const dismissed=getDismissedNotificationIds(session);
       ids.forEach(id=>dismissed.add(String(id)));
-      try{
-        localStorage.setItem(key,JSON.stringify([...dismissed]));
-        updateNotificationBell();
-        return true;
-      }catch(error){
-        console.error("Could not save dismissed notification state on this device.",error);
+      if(!saveDismissedNotifIds(session?.userId,dismissed)){
         showToast("Notification could not be dismissed. Please try again.","danger");
         return false;
       }
+      updateNotificationBell();
+      return true;
     }
     document.getElementById("notificationBell").addEventListener("click",openNotificationDrawer);
     document.getElementById("closeNotificationDrawer").addEventListener("click",closeNotificationDrawer);
@@ -3065,21 +3115,22 @@
       }
       item.classList.add("is-dismissing");
       const isPrincipal=session.role==="principal";
+      const isTeacher=session.role==="teacher";
       const targetPane={
-        timetable:isPrincipal?"principalTimetable":"teacherScheduleImpact",
-        arrangement:isPrincipal?"principalArrangements":"teacherToday",
-        library:isPrincipal?"principalLibrary":"teacherToday"
+        timetable:isPrincipal?"principalTimetable":isTeacher?"teacherScheduleImpact":null,
+        arrangement:isPrincipal?"principalArrangements":isTeacher?"teacherToday":null,
+        library:isPrincipal?"principalLibrary":isTeacher?"teacherToday":null
       }[notificationType];
       const targetLabel={
-        timetable:isPrincipal?"Master Timetable":"My Schedule & Leave Impact",
-        arrangement:isPrincipal?"Arrangements":"My Today",
-        library:isPrincipal?"Library":"My Today"
+        timetable:isPrincipal?"Master Timetable":isTeacher?"My Schedule & Leave Impact":"",
+        arrangement:isPrincipal?"Arrangements":isTeacher?"My Today":"",
+        library:isPrincipal?"Library":isTeacher?"My Today":""
       }[notificationType];
-      const promptText={
+      const promptText=targetLabel?{
         timetable:`This is a timetable notification. Do you want to open ${targetLabel} in this tab to review the update?`,
         arrangement:`This is an arrangement notification. Do you want to open ${targetLabel} in this tab to review the update?`,
         library:`This is a library alert. Do you want to open ${targetLabel} in this tab to review it?`
-      }[notificationType];
+      }[notificationType]:"";
       if(targetPane&&promptText&&window.confirm(promptText)){
         closeNotificationDrawer();
         const portalId=isPrincipal?"principalPortal":"teacherPortal";
@@ -3108,7 +3159,9 @@
     });
     window.addEventListener("storage",event=>{
       const session=safeReadSessionJson("sms_session",null);
-      if(event.key==="sms_notifications"||(session&&event.key===notificationDismissalKey(session))){
+      if(event.key==="sms_notifications"||(session&&(
+        event.key===notificationDismissalKey(session)||legacyNotificationDismissalKeys(session).includes(event.key)
+      ))){
         updateNotificationBell();
         if(!document.getElementById("notificationDrawer").hidden)renderNotificationCenter();
       }
@@ -4446,7 +4499,7 @@
       document.documentElement.removeAttribute("data-session-boot");
       document.querySelectorAll(".portal-content").forEach(section=>section.hidden=true);
       if(["principal","teacher"].includes(session.role))checkLibraryDueNotifications(true);
-      document.getElementById("notificationBell").hidden=!["principal","teacher"].includes(session.role);
+      document.getElementById("notificationBell").hidden=!hasNotificationUser(session);
       updateNotificationBell();
       if (session.role==="principal") {
         document.getElementById("principalPortal").hidden=false;
@@ -5604,7 +5657,7 @@
         if(actionName==="read-alert"||actionName==="dismiss-alert"){
           const session=safeReadSessionJson("sms_session",null);
           const field=actionName==="read-alert"?"readBy":"dismissedBy";
-          if(updateLibraryNotificationState(action.dataset.alertId,session,field)&&field==="dismissedBy"&&session){
+          if(session&&updateLibraryNotificationState(action.dataset.alertId,session,field)){
             saveDismissedNotificationIds(session,[action.dataset.alertId]);
           }
         }
@@ -11248,7 +11301,7 @@
     const savedTheme=readLocalValue("sms_theme");
     applySchoolIdentity();
     setTheme(savedTheme==="dark"?"dark":"light");
-    if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(error=>console.warn("Service worker registration failed.",error)));
+    if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js?v=4").catch(error=>console.warn("Service worker registration failed.",error)));
     tick();
     window.setInterval(tick,1000);
     try{restoreSavedSessionSynchronously();}
