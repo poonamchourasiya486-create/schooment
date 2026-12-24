@@ -92,6 +92,29 @@
       background-size: 100% 100%;
       background-attachment: scroll;
     }
+    :root:not([data-theme="dark"]) body:has(#principalPortal:not([hidden])) {
+      background:
+        radial-gradient(ellipse 32% 14% at 18% 12%, rgba(255,255,255,.68) 0%, rgba(255,255,255,.26) 55%, rgba(255,255,255,0) 100%),
+        radial-gradient(ellipse 26% 12% at 32% 16%, rgba(255,255,255,.58) 0%, rgba(255,255,255,.20) 60%, rgba(255,255,255,0) 100%),
+        radial-gradient(ellipse 36% 15% at 78% 10%, rgba(255,255,255,.65) 0%, rgba(255,255,255,.24) 55%, rgba(255,255,255,0) 100%),
+        radial-gradient(ellipse 24% 11% at 62% 18%, rgba(255,255,255,.55) 0%, rgba(255,255,255,.18) 60%, rgba(255,255,255,0) 100%),
+        radial-gradient(ellipse 30% 10% at 50% 8%, rgba(255,255,255,.48) 0%, rgba(255,255,255,0) 100%),
+        linear-gradient(
+          180deg,
+          #7cbdf4 0%,
+          #a9d8f6 18%,
+          #d6edf9 34%,
+          #e3f4ed 48%,
+          #bce3d1 64%,
+          #77bfa0 80%,
+          #2f7a5b 92%,
+          #164d36 100%
+        );
+      background-repeat: no-repeat;
+      background-attachment: scroll;
+      background-size: 100% 100%;
+      min-height: 100vh;
+    }
     :root:not([data-theme="dark"]) .app-shell { background: transparent; }
     :root:not([data-theme="dark"]) #appShell > .portal-content { position: relative; z-index: 1; }
     .day-sky-clouds {
@@ -920,6 +943,17 @@
     .portal-content .portal-card.shadow-sm { box-shadow: 0 2px 8px rgba(15,23,42,.06) !important; }
     .portal-content .portal-card.overview-kpi { border-left: 4px solid var(--kpi-accent); box-shadow: 0 2px 8px rgba(15,23,42,.06) !important; }
     .portal-content .portal-card.overview-kpi:hover { box-shadow: 0 2px 8px rgba(15,23,42,.06) !important; }
+    :root:not([data-theme="dark"]) #principalOverview .portal-card {
+      background: linear-gradient(135deg, rgba(255,255,255,.74) 0%, rgba(255,255,255,.56) 100%);
+      backdrop-filter: blur(18px) saturate(140%);
+      -webkit-backdrop-filter: blur(18px) saturate(140%);
+      border: 1px solid rgba(255,255,255,.72) !important;
+      box-shadow: 0 12px 32px rgba(13,45,58,.10), 0 2px 6px rgba(13,45,58,.04), inset 0 1px 0 rgba(255,255,255,.90) !important;
+      transition: transform .22s ease, box-shadow .22s ease, background .22s ease;
+    }
+    :root:not([data-theme="dark"]) #principalOverview .portal-card.overview-kpi {
+      border-left: 4px solid var(--kpi-accent) !important;
+    }
     .library-workspace { min-width: 0; }
     .library-view[hidden] { display: none !important; }
     .library-kpi-card { border: 1px solid var(--bs-border-color); }
